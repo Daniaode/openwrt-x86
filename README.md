@@ -3,9 +3,9 @@
 面向 **ESXi 虚拟机** 与 **物理 x86 主机** 的个人定制固件构建。同一份镜像两种场景通用：
 虚拟机里用 `.vmdk` 直接挂盘，物理机上用 `.img.gz` 写盘，升级统一走 `sysupgrade`。
 
-基于 [coolsnowwolf/lede](https://github.com/coolsnowwolf/lede)，内核 **6.18.55**。
+基于 [coolsnowwolf/lede](https://github.com/coolsnowwolf/lede)，内核 **6.18.58**。
 
-各版本变更见 [Releases](../../releases)。最新为 **v20**：透明网桥页面汉化（v17 重写界面后 po 翻译文件未同步，导致中文环境显示英文；已重写 po 并浏览器实测全中文）。
+各版本变更见 [Releases](../../releases)。最新为 **v21**：新增带宽限速应用（tc/HTB，与 Turbo ACC 的 flow offload 共存），移除 bandix-plus；修复全新安装/升级后无法登录、6.18 内核缺 SCSI 驱动、rootfs 分区超出 2G 磁盘导致升级失败等问题。
 
 ---
 
@@ -13,16 +13,16 @@
 
 | 项目 | 值 |
 |---|---|
-| 版本标识 | `r8199-cbe28467f` |
-| baked tag | `v20-20261103` |
+| 版本标识 | `r8201-0185dc581` |
+| baked tag | `v21-20261128` |
 | LEDE 基线 | `24.10.5` |
-| 内核 | `6.18.55` |
+| 内核 | `6.18.58` |
 | 目标 | `x86/64` Generic |
 | 架构 | `x86_64` |
-| 软件包总数 | **574** |
-| 其中内核模块 | 186 |
+| 软件包总数 | **573** |
+| 其中内核模块 | 185 |
 | 其中 LuCI 应用 | 32 |
-| 其中 LuCI 中文语言包 | 27 |
+| 其中 LuCI 中文语言包 | 26 |
 | 根分区 | 2048 MiB |
 | 引导 | GRUB（BIOS + EFI 双支持） |
 | 防火墙后端 | firewall4 + nftables |
