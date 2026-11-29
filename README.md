@@ -5,7 +5,7 @@
 
 基于 [coolsnowwolf/lede](https://github.com/coolsnowwolf/lede)，内核 **6.18.58**。
 
-各版本变更见 [Releases](../../releases)。最新为 **v21**：新增带宽限速应用（tc/HTB，与 Turbo ACC 的 flow offload 共存），移除 bandix-plus；修复全新安装/升级后无法登录、6.18 内核缺 SCSI 驱动、rootfs 分区超出 2G 磁盘导致升级失败等问题。
+各版本变更见 [Releases](../../releases)。最新为 **v22**：修复「在线更新反复提示同一版本」；带宽限速新增 IPv6 限速与主机名显示/改名；MultiWAN 自动化（国内跟踪地址、自动识别 WAN、兜底策略 last_resort=default）。
 
 ---
 
@@ -14,7 +14,7 @@
 | 项目 | 值 |
 |---|---|
 | 版本标识 | `r8201-0185dc581` |
-| baked tag | `v21-20261128` |
+| baked tag | `v22-20261129` |
 | LEDE 基线 | `24.10.5` |
 | 内核 | `6.18.58` |
 | 目标 | `x86/64` Generic |
