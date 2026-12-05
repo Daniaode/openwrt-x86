@@ -1,4 +1,7 @@
-c95a1f7e0899678a03cf5319b255088d2352611fde5505da18b28f1682448885  openwrt-x86-64-generic-squashfs-combined-efi.img.gz
-9486c62a8e9f65717eb0d3d1edb379d3f31ea40e87e3ec0b753625de1e947d43  openwrt-x86-64-generic-squashfs-combined.img.gz
-1f15059d9d83bead6023e22bc45e20f3458b1557eb4aa7e1b37a7e480bfaeba2  openwrt-x86-64-generic-squashfs-combined-efi.vmdk
-50d12ff96443ad09b68e2d224fbb41c112ecf6932de3e3f33778b9706ca1ba2c  openwrt-x86-64-generic-squashfs-combined.vmdk
+aba4cba5798574227155424fae8558310eb2a6b0fe26a8d2e3b27a8f3dc08613  openwrt-x86-64-generic-ext4-combined.img.gz
+9d6c7ae83c71c5e1c34c3a32d38117ac672e9b23734181a43f6ee966af1bdcf1  openwrt-x86-64-generic-ext4-combined-efi.img.gz
+f8d733d4b4e9da4d033db458018cd2c551971fd278cbf2a94833253d296cc288  openwrt-x86-64-generic-squashfs-combined.img.gz
+1834563dc0ca6849e2c061e5263f5452486756192c047a1fba27ea4fb0468117  openwrt-x86-64-generic-squashfs-combined-efi.img.gz
+a21e68ec226ac6cc9d315e6a325c96b0d52d9b4b2c42eaa05d59ce56105d06cb  openwrt-x86-64-generic-squashfs-combined.vmdk
+ad4e35bf0ae6b883723c4b1a342234aafb4fefebc12b6b718a79348faaba31c9  openwrt-x86-64-generic-squashfs-combined-efi.vmdk
+c15a30b607f50f8487258bd2d5e166f7d715b601a579dd52da690e2509dae723  openwrt-x86-64-generic.manifest

@@ -5,7 +5,9 @@
 
 基于 [coolsnowwolf/lede](https://github.com/coolsnowwolf/lede)，内核 **6.18.58**。
 
-各版本变更见 [Releases](../../releases)。最新为 **v22**：修复「在线更新反复提示同一版本」；带宽限速新增 IPv6 限速与主机名显示/改名；MultiWAN 自动化（国内跟踪地址、自动识别 WAN、兜底策略 last_resort=default）。
+各版本变更见 [Releases](../../releases)。最新为 **v25**：转发负载专项优化 —— 空载 fork 率 240/s → 14/s，
+load 1.45 → 0.13；彻底移除 cryptodev；限速热路径重写（单次 sync 1373 → 36 fork）；
+AdGuardHome 升至 1.0.1 并修复双栈/TCP/WAN 暴露问题；mwan3 收敛单链路且默认关闭；移除 wrtbwmon。
 
 ---
 
@@ -13,16 +15,16 @@
 
 | 项目 | 值 |
 |---|---|
-| 版本标识 | `r8201-0185dc581` |
-| baked tag | `v22-20261129` |
+| 版本标识 | `R26.12.5` |
+| baked tag | `v25-20261205` |
 | LEDE 基线 | `24.10.5` |
 | 内核 | `6.18.58` |
 | 目标 | `x86/64` Generic |
 | 架构 | `x86_64` |
-| 软件包总数 | **573** |
-| 其中内核模块 | 185 |
-| 其中 LuCI 应用 | 32 |
-| 其中 LuCI 中文语言包 | 26 |
+| 软件包总数 | **574** |
+| 其中内核模块 | 182 |
+| 其中 LuCI 应用 | 33 |
+| 其中 LuCI 中文语言包 | 28 |
 | 根分区 | 2048 MiB |
 | 引导 | GRUB（BIOS + EFI 双支持） |
 | 防火墙后端 | firewall4 + nftables |
@@ -32,9 +34,42 @@
 **默认策略**
 
 - AdGuardHome 默认关闭，`dnsmasq-full` 独占 53 端口
-- mwan3 探测目标为国内节点，`reliability=2`（4 个目标中 2 个在线即判在线）
+- mwan3 保留但**默认关闭**，配置收敛为单链路（`wan` → `wan_m1_w3` → `wan_only` 策略）
+- cryptodev 已从编译期移除（x86 有 AES-NI，该引擎纯属净开销）
+- 流量统计使用 `nlbwmon`，不再安装 `wrtbwmon`
 - 控制台不提供免密模式：`login.sh` 无条件走 `/bin/login`
 - `etc/init.d/fix-root-shadow` 开机自检，空密码或字段数不足的 shadow 条目自动修复
+
+---
+
+## 本版重点：转发负载
+
+大流量上传/下载时的 CPU 占用，本版按「先实测根因、再逐条消除」处理。
+三条开销源互不相关，均已在编译期固化：
+
+| 开销源 | 机制 | 处理 |
+|---|---|---|
+| `devcrypto` 引擎 | `libopenssl3` 内建，每次 OpenSSL 初始化都打开 `/dev/crypto` 探测算法；内核无对应模块，每次探测 fork 一个注定失败的 `modprobe`。一次 `openssl enc` 触发 822 次 fork，空载 17~49 次/秒 | `.config` 关闭 `CONFIG_OPENSSL_ENGINE_BUILTIN_DEVCRYPTO` / `AFALG`，移除 `kmod-cryptodev` |
+| `speedlimit` 热路径 | 逐主机 fork `uci`/`ip`/`awk`/`grep`/`tc`，并用命令替换取返回值。单次 sync 1373 次 exec，3 秒一轮 | 主机表/统计/JSON/tc 各合并为单个 awk，`tc -batch` 批量下发，配置一次解析并缓存 |
+| 重复统计 | `wrtbwmon` 与 `nlbwmon` 重复挂 netfilter，wrtbwmon 还被 respawn 出双实例 | 移除 `wrtbwmon` 三件套，只留 `nlbwmon` |
+
+实测结果（同一台 ESXi VM、同一空载条件）：
+
+| 指标 | 优化前 | 优化后 |
+|---|---|---|
+| 空载 fork 速率 | 210~250 /s | **14 /s** |
+| 空载 load average（1m） | 1.45 | **0.13** |
+| `speedlimit` 单次 sync fork | 1373 | **36** |
+| 内核 `modprobe` 调用 | 17~49 /s | **0** |
+
+移除 cryptodev 的功能影响已逐项核实：只有 `haproxy` / `uhttpd` / `ttyd` / `curl`
+把它当作可选加速，x86 有 AES-NI（`openssl speed -evp aes-256-cbc` 实测 428~528 MB/s），
+无性能损失。
+
+mwan3 同步收敛：只保留 `wan` 单链路单成员、只留默认 v4/v6 两条规则、
+服务默认 `disable`（单条 PPPoE 上原有 47 条 mangle 规则，现为 0）。
+
+验收脚本：`tools/verify-v24.sh` 第 8 阶段「转发负载」，27 项逐条判定。
 
 ---
 
@@ -45,7 +80,7 @@
 | 组件 | 版本 | 说明 |
 |---|---|---|
 | `xray-core` | 26.10.17-9 | XTLS / VLESS / VMess / Trojan |
-| `sing-box` | 1.14.3-1 | 通用代理平台 |
+| `sing-box` | 1.14.6-1 | 通用代理平台 |
 | `mihomo` | 1.19.32-2 | Clash Meta 内核 |
 | `hysteria` | 2.13.0-1 | QUIC 传输 |
 | `shadowsocks-rust-sslocal` | 1.25.0-3 | SS Rust 实现 |
@@ -64,7 +99,7 @@
 
 | 应用 | 版本 |
 |---|---|
-| `luci-app-passwall` | 26.10.16-r2 |
+| `luci-app-passwall` | 26.11.23-r1 |
 | `luci-app-ssr-plus` | 197-r3 |
 | `luci-app-openclash` | 0.48.002 |
 | `luci-app-fakehttp` | 0.9.18-r1 |
@@ -75,22 +110,22 @@
 
 | 应用 | 版本 | 说明 |
 |---|---|---|
-| `luci-app-mwan3` + `mwan3` | 26.292.28058~db1769b / 2.12.2-2 | 多线多拨 |
+| `luci-app-mwan3` + `mwan3` | 26.292.28058~db1769b / 2.12.2-2 | 多线多拨（默认关闭、单链路） |
 | `luci-app-syncdial` | 2.0-r25 | 单线多拨同步 |
 | `luci-app-bridge` + `ip-bridge` | 0 / 6.18.0-2 | 透明网桥 |
-| `luci-app-zerotier` + `zerotier` | 26.292.28058~db1769b / 1.16.0-1 | 虚拟局域网 |
+| `luci-app-zerotier` + `zerotier` | 26.307.08703~f784ce1 / 1.16.2-1 | 虚拟局域网 |
 | `luci-app-natter2` + `natter2` | 1.0-r5 / 2.2.1-0 | NAT1 打洞 |
-| `luci-app-upnp` + `miniupnpd-nftables` | 26.292.28058~db1769b / 2.3.9-3 | UPnP / NAT-PMP |
+| `luci-app-upnp` + `miniupnpd-nftables` | 26.330.33435~d4e0823 / 2.3.11-1 | UPnP / NAT-PMP |
 | `luci-app-frpc` + `frpc` | 26.292.28058~db1769b / 0.70.1-2 | 内网穿透客户端 |
 | `luci-app-ddns-go` + `ddns-go` | 26.292.28058~db1769b / 6.17.7-2 | 动态 DNS |
 | `luci-app-pppoe-relay` | 26.292.28058~db1769b | PPPoE 穿透 |
-| `wireguard-tools` + `kmod-wireguard` | 1.0.20250521-1 / 6.18.55-1 | WireGuard |
+| `wireguard-tools` + `kmod-wireguard` | 1.0.20250521-1 / 6.18.58-1 | WireGuard |
 
 ### DNS / 安全
 
 | 应用 | 版本 |
 |---|---|
-| `luci-app-adguardhome` + `adguardhome` | 1.8-11 / 0.107.79-1 |
+| `luci-app-adguardhome` + `adguardhome` | 1.8-11 / 1.0.1-1 |
 | `luci-app-arpbind` | 26.292.28058~db1769b |
 
 ### 面板 / 工具
@@ -101,24 +136,23 @@
 | `luci-app-store` | 0.2.1-r1 | iStore 应用商店 |
 | `luci-app-onliner` | 1.1-r5 | 在线用户 |
 | `luci-app-ramfree` | 26.292.28058~db1769b | 内存释放 |
-| `luci-app-turboacc` | 26.292.28058~db1769b | 流量分载 + BBR |
+| `luci-app-turboacc` | 0 | 流量分载 + BBR |
 | `luci-app-wechatpush` | 3.6.12-r1 | 微信推送 |
 | `luci-app-taskplan` | 3.0.0-r20260303 | 定时任务 |
 | `luci-app-autoreboot` | 26.292.28058~db1769b | 定时重启 |
 | `luci-app-bandix-plus` | 0.1.3-r1 | 流量统计 |
-| `luci-app-wrtbwmon` | 2.0.13-r1 | 带宽监控 |
-| `luci-app-nlbwmon` | 26.292.28058~db1769b | 流量记账 |
+| `luci-app-nlbwmon` | 26.292.28058~db1769b | 流量记账（本期唯一统计组件） |
 | `luci-app-beardropper` | 1.1-r20200522 | 广告拦截 |
 | `luci-app-ttyd` + `ttyd` | 26.292.28058~db1769b / 1.6.3-3 | Web 终端 |
 | `luci-app-oui` | 1.0.9-r1 | OUI 数据库 |
-| `luci-app-online-update` | 1.0.0-r1 | 固件在线更新（本仓库定制） |
+| `luci-app-online-update` | 1.1.0-r2 | 固件在线更新（本仓库定制） |
 
 ### 基础组件
 
 | 组件 | 版本 |
 |---|---|
-| `base-files` | 127-r8199-cbe28467f |
-| `luci-base` / `luci-compat` | 26.292.28058~db1769b |
+| `base-files` | 127-r8201-0185dc581 |
+| `luci-base` / `luci-compat` | 26.334.64072~0ad50b4 / 26.292.28058~db1769b |
 | `busybox` | 1.38.0-2 |
 | `dnsmasq-full` | 2.93-1 |
 | `firewall4` | 2024-12-18-18fc0ead-6 |
@@ -146,13 +180,13 @@
 
 | 模块 | 版本 | 用途 |
 |---|---|---|
-| `kmod-vmxnet3` | 6.18.55-1 | ESXi 网卡 |
-| `kmod-e1000e` | 6.18.55-1 | Intel 千兆 |
-| `kmod-igb` / `kmod-igbvf` | 6.18.55-1 | Intel 千兆 / VF |
-| `kmod-wireguard` | 6.18.55-1 | WireGuard |
-| `kmod-nft-bridge` | 6.18.55-1 | 透明网桥 |
-| `kmod-tun` | 6.18.55-1 | TUN/TAP |
-| `kmod-nf-nathelper` / `-extra` | 6.18.55-1 | NAT 穿透（FTP/SIP/IRC） |
+| `kmod-vmxnet3` | 6.18.58-1 | ESXi 网卡 |
+| `kmod-e1000e` | 6.18.58-1 | Intel 千兆 |
+| `kmod-igb` / `kmod-igbvf` | 6.18.58-1 | Intel 千兆 / VF |
+| `kmod-wireguard` | 6.18.58-1 | WireGuard |
+| `kmod-nft-bridge` | 6.18.58-1 | 透明网桥 |
+| `kmod-tun` | 6.18.58-1 | TUN/TAP |
+| `kmod-nf-nathelper` / `-extra` | 6.18.58-1 | NAT 穿透（FTP/SIP/IRC） |
 
 > 完整的 574 个包见 [`manifest/openwrt-x86-64-generic.manifest`](manifest/openwrt-x86-64-generic.manifest)，或固件内 `opkg list-installed`。
 
@@ -198,12 +232,32 @@
 | 路径 | 说明 |
 |---|---|
 | `seed.config` | 构建使用的完整 `.config`（`cp` 后 `make defconfig -j$(nproc)`） |
-| `RELEASE_NOTES.md` | 当前版本完整变更说明与验证记录 |
+| `RELEASE_NOTES.md` | 当前版本（v25）完整变更说明与验证记录 |
+| `RELEASE_NOTES_v25.md` | v25 归档副本 |
 | `patches/` | 对 LEDE 源码的全部改动 |
 | `package/custom/` | 默认 feeds 之外所需的第三方插件源码 |
 | `manifest/` | 最终固件的软件包清单 |
 | `scripts/build.sh` | 构建脚本（下载 + 编译，失败自动 `-j1 V=s` 重试） |
 | `scripts/gexec.sh` | ESXi guest 执行封装（凭据走环境变量，自动重试瞬时故障） |
+
+---
+
+## 源码仓库
+
+从 **v25** 起，本项目的自有改动（构建覆盖、定制包、同步与验收工具）集中放在：
+
+**<https://github.com/Daniaode/openwrt-custom>**
+
+| 路径 | 内容 |
+|---|---|
+| `overrides/` | 对 LEDE 源码树的文件级覆盖（`apply.sh` 按内容差异落盘，不刷新 mtime） |
+| `packages/` | 自研包：`adguardhome`、`luci-app-speedlimit`、`linkmon`、`logbox`、`overlay-expand`… |
+| `tools/sync-to-build.sh` | 仓库 → 构建树同步（仓库是唯一源，不再手工拷贝） |
+| `tools/install-packages.sh` | 定制包装入 `package/custom` |
+| `tools/verify-v24.sh` | 升级后逐项验收，含第 8 阶段「转发负载」 |
+| `docs/release-todo.md` | 发版前置条件与验收清单 |
+
+本仓库只保留最终产物、`seed.config`、第三方插件源码与发布说明。
 
 ---
 
