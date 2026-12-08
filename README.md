@@ -1,13 +1,13 @@
 # 私人定制 LEDE / OpenWrt x86-64 固件
 
 面向 **ESXi 虚拟机** 与 **物理 x86 主机** 的个人定制固件构建。同一份镜像两种场景通用：
-虚拟机里用 `.vmdk` 直接挂盘，物理机上用 `.img.gz` 写盘，升级统一走 `sysupgrade`。
+虚拟机里用 `.vmdk` 直接挂盘（构建时生成，未随 Release 上传），物理机上用 Release 里的 `.img.gz` 写盘，升级统一走 `sysupgrade`。
 
 基于 [coolsnowwolf/lede](https://github.com/coolsnowwolf/lede)，内核 **6.18.58**。
 
-各版本变更见 [Releases](../../releases)。最新为 **v25**：转发负载专项优化 —— 空载 fork 率 240/s → 14/s，
-load 1.45 → 0.13；彻底移除 cryptodev；限速热路径重写（单次 sync 1373 → 36 fork）；
-AdGuardHome 升至 1.0.1 并修复双栈/TCP/WAN 暴露问题；mwan3 收敛单链路且默认关闭；移除 wrtbwmon。
+各版本变更见 [Releases](../../releases)。最新为 **v29**：修掉 PPPoE 上两个 DHCPv6 客户端
+同时请求前缀、以及 linkmon 的 IPv6 自愈反复重拨造成的地址频繁变动；v28 补回「恢复出厂设置」
+与自研在线更新；VMware 工具升至 13.1.10。
 
 ---
 
@@ -15,16 +15,16 @@ AdGuardHome 升至 1.0.1 并修复双栈/TCP/WAN 暴露问题；mwan3 收敛单�
 
 | 项目 | 值 |
 |---|---|
-| 版本标识 | `R26.12.5` |
-| baked tag | `v25-20261205` |
+| 版本标识 | `R26.12.8` |
+| baked tag | `v29-20261208` |
 | LEDE 基线 | `24.10.5` |
 | 内核 | `6.18.58` |
 | 目标 | `x86/64` Generic |
 | 架构 | `x86_64` |
-| 软件包总数 | **574** |
+| 软件包总数 | **561** |
 | 其中内核模块 | 182 |
-| 其中 LuCI 应用 | 33 |
-| 其中 LuCI 中文语言包 | 28 |
+| 其中 LuCI 应用 | 27 |
+| 其中 LuCI 中文语言包 | 23 |
 | 根分区 | 2048 MiB |
 | 引导 | GRUB（BIOS + EFI 双支持） |
 | 防火墙后端 | firewall4 + nftables |
@@ -42,7 +42,30 @@ AdGuardHome 升至 1.0.1 并修复双栈/TCP/WAN 暴露问题；mwan3 收敛单�
 
 ---
 
-## 本版重点：转发负载
+## 本版重点：IPv6 地址反复变动
+
+现象是 LAN 的前缀一直在换，`br-lan` 上还长期挂着一个 deprecated 地址。查下来是两处叠加：
+
+**1）同一个 PPP 会话上跑了两个 DHCPv6 客户端。** `wan.ipv6=auto` 时 `ppp6-up` 会自己
+注册一个 dhcpv6 客户端 `wan_6`；如果 `wan6` 也绑在 `@wan` 上，两个 `odhcp6c` 会同时
+请求 IA_PD。运营商各回一个，LAN 就同时挂两个 /62，旧的那个变 deprecated，而默认路由是
+源限定的（`default from <prefix>`），用旧前缀作源的连接直接 `Network unreachable`。
+
+新增 `98-wan6-dedup`（uci-defaults，装机与升级各执行一次）：pppoe + `wan6` 为 dhcpv6 且
+未禁用时把 `wan.ipv6` 置 0，只留 `wan6`——mwan3、防火墙 zone、passwall 都按这个名字引用它。
+
+**2）linkmon 的 IPv6 自愈把自己拨进了死循环。** 它对 PPPoE 的修复是 `ifdown wan; ifup wan`，
+必然换 PD；而重拨后 IPv6 要 30~180 秒才起来，原判定却是「1 次失败 + 60 秒宽限」，于是
+四分钟拨三次、换三个前缀。现在改为：连续 2 次失败才动手、动作后静默 180 秒、动作间隔
+300 秒、PPPoE 每次故障只重拨一次、IPv4 也断时不碰 IPv6。
+
+实测（真实 PPPoE 线路）：`odhcp6c` 2 → 1，前缀 20 分钟 40 个采样点未变，deprecated 地址消失。
+
+> 该包当前不在镜像内（上一轮空载优化已移除），修复留在仓库，供重新启用时使用。
+
+---
+
+## 历史优化：转发负载（v25）
 
 大流量上传/下载时的 CPU 占用，本版按「先实测根因、再逐条消除」处理。
 三条开销源互不相关，均已在编译期固化：
@@ -69,7 +92,7 @@ AdGuardHome 升至 1.0.1 并修复双栈/TCP/WAN 暴露问题；mwan3 收敛单�
 mwan3 同步收敛：只保留 `wan` 单链路单成员、只留默认 v4/v6 两条规则、
 服务默认 `disable`（单条 PPPoE 上原有 47 条 mangle 规则，现为 0）。
 
-验收脚本：`tools/verify-v24.sh` 第 8 阶段「转发负载」，27 项逐条判定。
+当时用 `tools/verify-v24.sh` 第 8 阶段「转发负载」逐条判定，27 项；该脚本已被后续版本的验收脚本取代。
 
 ---
 
@@ -254,7 +277,8 @@ mwan3 同步收敛：只保留 `wan` 单链路单成员、只留默认 v4/v6 两
 | `packages/` | 自研包：`adguardhome`、`luci-app-speedlimit`、`linkmon`、`logbox`、`overlay-expand`… |
 | `tools/sync-to-build.sh` | 仓库 → 构建树同步（仓库是唯一源，不再手工拷贝） |
 | `tools/install-packages.sh` | 定制包装入 `package/custom` |
-| `tools/verify-v24.sh` | 升级后逐项验收，含第 8 阶段「转发负载」 |
+| `tools/verify-v28.sh` | 升级后验收：在线更新、恢复出厂、VMware 工具 |
+| `tools/verify-v29.sh` | wan6 去重（桩 uci 跑脚本本体）与 linkmon 去抖断言 |
 | `docs/release-todo.md` | 发版前置条件与验收清单 |
 
 本仓库只保留最终产物、`seed.config`、第三方插件源码与发布说明。
